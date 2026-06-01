@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Egg Tycoon Idle</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #2c3e50;
+            color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #game-container {
+            width: 1024px;
+            height: 600px;
+            background-color: #556b2f;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: flex;
+            overflow: hidden;
+            border: 4px solid #3d4f21;
+        }
+        /* Spielfeld (Links) */
+        #viewport {
+            flex: 1;
+            position: relative;
+            background: linear-gradient(to bottom, #7ec850, #5da037);
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        /* HUD oben links */
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 10px 20px;
+            border-radius: 8px;
+            border-left: 5px solid #f1c40f;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        .hud-item {
+            margin: 5px 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        /* Shop (Rechts) */
+        #shop {
+            width: 380px;
+            background-color: #8b7355;
+            border-left: 4px solid #5c4c38;
+            display: flex;
+            flex-direction: column;
+            padding: 15px;
+        }
+        #shop h2 {
+            margin: 0 0 15px 0;
+            text-align: center;
+            color: #f39c12;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+            font-size: 24px;
+        }
+        .shop-tabs {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 15px;
+        }
+        .tab {
+            flex: 1;
+            background: #a0886f;
+            border: none;
+            padding: 8px;
+            color: white;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .tab.active {
+            background: #d35400;
+        }
+        .scroll-area {
+            flex: 1;
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+        /* Shop Gegenstände */
+        .shop-item {
+            background: #6e5a42;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 3px solid #544532;
+        }
+        .item-info {
+            display: flex;
+            flex-direction: column;
+        }
+        .item-name {
+            font-weight: bold;
+            font-size: 16px;
+        }
+        .item-desc {
+            font-size: 12px;
+            color: #ddd;
+            margin-top: 2px;
+        }
+        .buy-btn {
+            background: #27ae60;
+            border: none;
+            color: white;
+            padding: 8px 15px;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            box-shadow: 0 3px 0 #1e7e43;
+            transition: all 0.1s;
+        }
+        .buy-btn:active {
+            transform: translateY(3px);
+            box-shadow: none;
+        }
+        .buy-btn:disabled {
+            background: #7f8c8d;
+            box-shadow: 0 3px 0 #95a5a6;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="viewport">
+        <div id="hud">
+            <div class="hud-item">💰 Geld: <span id="money-display">0</span> €</div>
+            <div class="hud-item">🥚 Eier im Lager: <span id="eggs-display">0</span></div>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <div id="shop">
+        <h2>HÜHNER-IMPERIUM</h2>
+        <div class="shop-tabs">
+            <button class="tab active">Gehege</button>
+            <button class="tab">Upgrades</button>
+        </div>
+        
+        <div class="scroll-area" id="shop-items">
+            </div>
+    </div>
+</div>
+
+<script>
+    // --- SPIEL-ZUSTAND (STATE) ---
+    const state = {
+        money: 15,
+        eggs: 0,
+        eggValue: 0.50, // Preis pro Ei
+        coops: [
+            { id: 1, name: "Gehege #1", level: 1, chickens: 1, cost: 10, owned: true, maxChickens: 5 },
+            { id: 2, name: "Gehege #2", level: 0, chickens: 0, cost: 25, owned: false, maxChickens: 5 },
+            { id: 3, name: "Gehege #3", level: 0, chickens: 0, cost: 75, owned: false, maxChickens: 8 },
+            { id: 4, name: "Gehege #4", level: 0, chickens: 0, cost: 200, owned: false, maxChickens: 8 },
+            { id: 5, name: "Gehege #5", level: 0, chickens: 0, cost: 500, owned: false, maxChickens: 10 }
+        ],
+        automations: {
+            collector: { name: "Eier-Sammler", level: 0, cost: 30, speed: 0, active: false },
+            truck: { name: "LKW-Verkauf", level: 0, cost: 50, rate: 0, active: false }
+        }
+    };
+
+    // --- GRAFIK & CANVAS SETUP (Isometrischer Look) ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+        canvas.width = canvas.parentElement.clientWidth;
+        canvas.height = canvas.parentElement.clientHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Hilfsfunktion für Isometrische Projektion (2.5D)
+    function toIso(x, y) {
+        return {
+            x: (x - y) * 1.2 + canvas.width / 2,
+            y: (x + y) * 0.6 + 120
+        };
+    }
+
+    // --- GAME LOOP (ZEICHNEN) ---
+    function drawGame() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Grid/Straße im Hintergrund zeichnen
+        ctx.fillStyle = "#748d53";
+        
+        // Zeichne die Gehege-Plattformen
+        state.coops.forEach((coop, index) => {
+            // Jedes Gehege hat feste logische X/Y Koordinaten im Raster
+            let gridX = -100 + (index * 70);
+            let gridY = -50 + (index * 40);
+            
+            let iso = toIso(gridX, gridY);
+            let size = 80;
+
+            if (coop.owned) {
+                // Gezeichnetes aktives Gehege (Grüner Block mit Holzkante)
+                ctx.fillStyle = "#8b5a2b"; // Holzbasis
+                ctx.beginPath();
+                ctx.ellipse(iso.x, iso.y + 10, size/1.2, size/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = "#a2d149"; // Gras oben
+                ctx.beginPath();
+                ctx.ellipse(iso.x, iso.y, size/1.2, size/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Text/Name des Geheges
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "bold 12px sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText(coop.name, iso.x, iso.y - 25);
+
+                // Zeichne die Hühner im Gehege
+                for(let i=0; i < coop.chickens; i++) {
+                    let angle = (i / coop.chickens) * Math.PI * 2 + (Date.now() / 2000);
+                    let hX = iso.x + Math.cos(angle) * (size / 2);
+                    let hY = iso.y + Math.sin(angle) * (size / 3.5);
+                    
+                    // Huhn (Weißer Kreis mit rotem Kamm)
+                    ctx.fillStyle = "#ffffff";
+                    ctx.beginPath();
+                    ctx.arc(hX, hY, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                    // Kamm
+                    ctx.fillStyle = "#e74c3c";
+                    ctx.beginPath();
+                    ctx.arc(hX, hY - 7, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                    // Schnabel
+                    ctx.fillStyle = "#f39c12";
+                    ctx.beginPath();
+                    ctx.arc(hX + 5, hY, 2, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Wenn Eier da sind, zeige ein Ei-Symbol über dem Gehege
+                if(Date.now() % 2000 < 800) {
+                    ctx.fillStyle = "#fff8dc";
+                    ctx.beginPath();
+                    ctx.ellipse(iso.x, iso.y - 10, 4, 6, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+            } else {
+                // Gesperrtes Gehege (Grau/Transparent)
+                ctx.fillStyle = "rgba(0,0,0,0.2)";
+                ctx.beginPath();
+                ctx.ellipse(iso.x, iso.y, size/1.2, size/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = "rgba(255,255,255,0.4)";
+                ctx.font = "12px sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("Gesperrt", iso.x, iso.y);
+            }
+        });
+
+        // Automatische Fahrzeuge/Helfer zeichnen (falls aktiv)
+        if(state.automations.truck.level > 0) {
+            let t = (Date.now() % 4000) / 4000;
+            let truckX = 200 - (t * 400);
+            let truckY = 200;
+            let isoTruck = toIso(truckX, truckY);
+            
+            // Kleiner LKW
+            ctx.fillStyle = "#3498db";
+            ctx.fillRect(isoTruck.x - 15, isoTruck.y - 10, 30, 15);
+            ctx.fillStyle = "#f1c40f";
+            ctx.fillRect(isoTruck.x + 10, isoTruck.y - 5, 8, 10);
+        }
+
+        requestAnimationFrame(drawGame);
+    }
+
+    // --- LOGIK & AUTOMATISIERUNG ---
+    
+    // Hühner legen automatisch Eier
+    setInterval(() => {
+        state.coops.forEach(coop => {
+            if (coop.owned) {
+                // Jedes Huhn legt alle paar Sekunden Eier ins Lager
+                state.eggs += coop.chickens * 1;
+            }
+        });
+        updateUI();
+    }, 3000); // Alle 3 Sekunden Eiablage
+
+    // AUTOMATION 1: Der Eier-Sammler (Sammelt schneller/Generiert passiv direkt Geld)
+    setInterval(() => {
+        if(state.automations.collector.level > 0) {
+            let collected = state.automations.collector.level * 2;
+            state.eggs += collected;
+            updateUI();
+        }
+    }, 2000);
+
+    // AUTOMATION 2: Der LKW (Verkauft automatisch Eier aus dem Lager)
+    setInterval(() => {
+        if(state.automations.truck.level > 0 && state.eggs > 0) {
+            let toSell = Math.min(state.eggs, state.automations.truck.level * 5);
+            state.eggs -= toSell;
+            state.money += toSell * state.eggValue;
+            updateUI();
+        }
+    }, 2500);
+
+    // Manuelles Klicken auf das Spielfeld verkauft alle Eier sofort
+    canvas.addEventListener('click', () => {
+        if (state.eggs > 0) {
+            let earnings = state.eggs * state.eggValue;
+            state.money += earnings;
+            state.eggs = 0;
+            updateUI();
+        }
+    });
+
+    // --- UI & SHOP INTERAKTION ---
+    function updateUI() {
+        document.getElementById('money-display').innerText = state.money.toFixed(2);
+        document.getElementById('eggs-display').innerText = state.eggs;
+        renderShop();
+    }
+
+    function renderShop() {
+        const shopContainer = document.getElementById('shop-items');
+        shopContainer.innerHTML = ""; // Leeren
+
+        // 1. Gehege und Hühner kaufen
+        state.coops.forEach((coop) => {
+            const item = document.createElement('div');
+            item.className = "shop-item";
+
+            if(!coop.owned) {
+                // Gehege freischalten
+                item.innerHTML = `
+                    <div class="item-info">
+                        <span class="item-name">${coop.name} freischalten</span>
+                        <span class="item-desc">Schaltet einen neuen Platz frei</span>
+                    </div>
+                    <button class="buy-btn" ${state.money < coop.cost ? 'disabled' : ''} onclick="buyCoop(${coop.id})">
+                        ${coop.cost} €
+                    </button>
+                `;
+            } else {
+                // Huhn für bestehendes Gehege kaufen
+                let chickenCost = Math.round(coop.cost * 0.5 * (coop.chickens + 1));
+                let isMax = coop.chickens >= coop.maxChickens;
+                
+                item.innerHTML = `
+                    <div class="item-info">
+                        <span class="item-name">${coop.name} (${coop.chickens}/${coop.maxChickens} Hühner)</span>
+                        <span class="item-desc">+1 Huhn produziert mehr Eier</span>
+                    </div>
+                    <button class="buy-btn" ${state.money < chickenCost || isMax ? 'disabled' : ''} onclick="buyChicken(${coop.id}, ${chickenCost})">
+                        ${isMax ? 'MAX' : chickenCost + ' €'}
+                    </button>
+                `;
+            }
+            shopContainer.appendChild(item);
+        });
+
+        // 2. Automatisierungen im Shop anzeigen
+        Object.keys(state.automations).forEach(key => {
+            let auto = state.automations[key];
+            const item = document.createElement('div');
+            item.className = "shop-item";
+            item.innerHTML = `
+                <div class="item-info">
+                    <span class="item-name">${auto.name} (Stufe ${auto.level})</span>
+                    <span class="item-desc">${key === 'collector' ? 'Generiert automatisch Eier' : 'Verkauft Eier automatisch'}</span>
+                </div>
+                <button class="buy-btn" ${state.money < auto.cost ? 'disabled' : ''} onclick="upgradeAutomation('${key}')">
+                    ${auto.cost} €
+                </button>
+            `;
+            shopContainer.appendChild(item);
+        });
+    }
+
+    window.buyCoop = function(id) {
+        let coop = state.coops.find(c => c.id === id);
+        if(state.money >= coop.cost) {
+            state.money -= coop.cost;
+            coop.owned = true;
+            coop.chickens = 1;
+            updateUI();
+        }
+    };
+
+    window.buyChicken = function(id, cost) {
+        let coop = state.coops.find(c => c.id === id);
+        if(state.money >= cost && coop.chickens < coop.maxChickens) {
+            state.money -= cost;
+            coop.chickens++;
+            updateUI();
+        }
+    };
+
+    window.upgradeAutomation = function(key) {
+        let auto = state.automations[key];
+        if(state.money >= auto.cost) {
+            state.money -= auto.cost;
+            auto.level++;
+            auto.cost = Math.round(auto.cost * 1.7); // Preis steigt
+            updateUI();
+        }
+    };
+
+    // Spiel starten
+    updateUI();
+    drawGame();
+</script>
+
+</body>
+</html>
